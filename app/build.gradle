@@ -6,7 +6,7 @@ android {
     compileSdkVersion 30
     buildToolsVersion '30.0.3'
     defaultConfig {
-        applicationId 'com.moro.mtweaks'
+        applicationId 'com.anonymus.j6tweaks'
         minSdkVersion 23
         targetSdkVersion 29
         versionCode 2181
