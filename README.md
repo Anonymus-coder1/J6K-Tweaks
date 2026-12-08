@@ -1,63 +1,38 @@
-# MTweaks
+# J6-Tweaks
 
-It is a Mod of Grarak's [KernelAdiutor](https://github.com/Grarak/KernelAdiutor) for compatibilize to Samsung Exynos.
-Thanks to Willi Ye for this great application.
+A simple tweaks app for the **Samsung Galaxy J6 (SM-J600, j6lte, Exynos 7870)**, made to go with my custom kernel:
+[Anonymus-coder1/android_kernel_samsung_exynos7870](https://github.com/Anonymus-coder1/android_kernel_samsung_exynos7870).
 
+This is a fork of [MTweaks](https://github.com/morogoku/MTweaks-KernelAdiutorMOD) by morogoku, which is itself a mod of Kernel Adiutor by Willi Ye (Grarak).
 
-## Donation
-[![PayPal](https://www.paypalobjects.com/webstatic/mktg/Logo/pp-logo-200px.png)](https://paypal.me/morogoku)
+> **Status: work in progress.** The code is currently still the original MTweaks. Nothing below is finished unless it is ticked.
 
-## Credits
-* Willi Ye, author of [KernelAdiutor](https://github.com/Grarak/KernelAdiutor)
+## Goals
 
-I used following libraries:
+- [ ] Builds on GitHub Actions (no PC needed)
+- [ ] Own package name, so it can be installed next to the original MTweaks
+- [ ] Fix the Samsung hotplug path for this kernel: `/sys/devices/system/cpu/cpuhotplug`
+- [ ] One simple screen instead of the full Kernel Adiutor UI:
+  - CPU cores on/off, max/min frequency, governor
+  - live SoC and battery temperature
+  - profiles (Eco / Normal / Mining)
+- [ ] Thermal watchdog: lowers the max frequency step by step when the SoC or the battery gets too warm
+- [ ] Boot support through KernelSU scripts (`/data/adb/service.d/`), so the settings are applied even if the app is never opened
 
-* Google: [v4 Support Library](https://developer.android.com/topic/libraries/support-library/features.html#v4)
-* Google: [v7 appcompat library](https://developer.android.com/topic/libraries/support-library/features.html#v7)
-* Google: [v7 cardview library](https://developer.android.com/topic/libraries/support-library/features.html#v7)
-* Google: [Design Support Library](https://developer.android.com/topic/libraries/support-library/features.html#design)
-* Google: [v7 recyclerview library](https://developer.android.com/topic/libraries/support-library/features.html#v7)
-* Ozodrukh: [CircularReveal](https://github.com/ozodrukh/CircularReveal)
-* Akexorcist: [RoundCornerProgressBar](https://github.com/akexorcist/Android-RoundCornerProgressBar)
-* Javier Santos: [AppUpdater](https://github.com/javiersantos/AppUpdater)
-* Roman Nurik: [dashclock](https://github.com/romannurik/dashclock)
-* Google: [Firebase](https://firebase.google.com)
-* Matthew Precious: [swirl](https://github.com/mattprecious/swirl)
-* Lopez Mikhael: [CircularImageView](https://github.com/lopspower/CircularImageView)
-* Square: [picasso](https://github.com/square/picasso)
-* CyanogenMod: [CyanogenMod Platform SDK](https://github.com/CyanogenMod/cm_platform_sdk)
+## Requirements
 
-Also codes from different people:
+- Samsung Galaxy J6 (j6lte) with root (KernelSU / KernelSU Next)
+- Tested kernel: `3.18.140-Anonymus-coder1-Kernel+KSUN`
+- Other devices and kernels are untested and may expose different `/sys` paths
 
-#### Andrei F.
+## Warning
 
-* [RootUtils](https://github.com/Grarak/KernelAdiutor/blob/master/app/src/main/java/com/grarak/kerneladiutor/utils/root/RootUtils.java)
+Changing CPU settings can make the phone hot and unstable. Overclocking is not part of this project yet. Use it at your own risk, and watch the temperature, especially if the phone runs with a dead or switched-off screen.
 
-#### apbaxel
+## Credits and license
 
-_(Many sys interface paths has been taken from his [UKM-Project](https://github.com/apbaxel/UKM))_
+- **MTweaks** by morogoku
+- **Kernel Adiutor** by Willi Ye (Grarak)
+- Several sysfs paths come from the UKM project
 
-#### Brandon Valosek
-
-* [CpuSpyApp](https://github.com/Grarak/KernelAdiutor/blob/master/app/src/main/java/com/bvalosek/cpuspy/CpuSpyApp.java)
-* [CpuStateMonitor](https://github.com/Grarak/KernelAdiutor/blob/master/app/src/main/java/com/bvalosek/cpuspy/CpuStateMonitor.java)
-* [OverallFragment](https://github.com/Grarak/KernelAdiutor/blob/master/app/src/main/java/com/grarak/kerneladiutor/fragments/statistics/OverallFragment.java)
-
-## License
-
-    Copyright (C) 2015-2016 Willi Ye <williye97@gmail.com>
-	Copyright (C) 2017 morogoku <morogoku@hotmail.com>
-	
-    
-    MTweaks is free software: you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation, either version 3 of the License, or
-    (at your option) any later version.
-    
-    MTweaks is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
-    
-    You should have received a copy of the GNU General Public License
-    along with MTweaks.  If not, see <http://www.gnu.org/licenses/>.
+Licensed under the **GNU General Public License v3.0 or later**, like the projects it is based on. Changes made in this fork are published under the same license.
