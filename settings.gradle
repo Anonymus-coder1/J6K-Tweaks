@@ -1,1 +1,6 @@
 include ':app'
+
+// DiscreteSeekBar is no longer published on any Maven repository.
+// The CI workflow clones it into third_party/ before building.
+include ':discreteseekbar'
+project(':discreteseekbar').projectDir = new File(settingsDir, 'third_party/discreteSeekBar/library')
