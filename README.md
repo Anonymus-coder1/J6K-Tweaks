@@ -1,6 +1,6 @@
-# J6-Tweaks
+# J6K-Tweaks
 
-A simple tweaks app for the **Samsung Galaxy J6 (SM-J600, j6lte, Exynos 7870)**, made to go with my custom kernel:
+A simple tweaks app for the **Samsung Galaxy J6 (SM-J600, j6lte, Exynos 7870)**, made to go with my custom kernel (the **K** is for kernel):
 [Anonymus-coder1/android_kernel_samsung_exynos7870](https://github.com/Anonymus-coder1/android_kernel_samsung_exynos7870).
 
 This is a fork of [MTweaks](https://github.com/morogoku/MTweaks-KernelAdiutorMOD) by morogoku, which is itself a mod of Kernel Adiutor by Willi Ye (Grarak).
