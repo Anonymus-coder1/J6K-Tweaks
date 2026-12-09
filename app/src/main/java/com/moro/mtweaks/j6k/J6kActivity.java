@@ -21,7 +21,9 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.BufferedReader;
+import java.io.FileOutputStream;
 import java.io.FileReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,19 +35,16 @@ import java.util.concurrent.Executors;
 /**
  * J6K Tweaks: one simple screen to watch and tune the CPU of a Galaxy J6 (Exynos 7870)
  * running the Anonymus-coder1 kernel. Reads sysfs directly, writes through su.
+ *
+ * The thermal watchdog is a shell script (assets/j6k/watchdog.sh) that keeps running in the
+ * background without this screen. A launcher in /data/adb/service.d restarts it at boot.
  */
 public class J6kActivity extends Activity {
 
     private static final String CPU = "/sys/devices/system/cpu/";
     private static final String HOTPLUG = CPU + "cpuhotplug/";
     private static final String BAT_TEMP = "/sys/class/power_supply/battery/temp";
-
-    // Thermal guard: SoC in milli-degrees C, battery in tenths of a degree C
-    private static final int GUARD_SOC_HIGH = 65000;
-    private static final int GUARD_SOC_LOW = 55000;
-    private static final int GUARD_BAT_HIGH = 400;
-    private static final int GUARD_BAT_LOW = 380;
-    private static final int GUARD_CAP_KHZ = 902000;
+    private static final String D = "/data/adb/j6k/";
 
     private static final int BG = Color.parseColor("#121212");
     private static final int FG = Color.WHITE;
@@ -59,20 +58,22 @@ public class J6kActivity extends Activity {
     private TextView tvTemp;
     private TextView tvCores;
     private TextView tvFreq;
+    private TextView tvWd;
     private TextView tvStatus;
     private final CheckBox[] coreBoxes = new CheckBox[8];
     private Spinner spMax;
     private Spinner spGov;
     private Spinner spMin;
     private Switch swHotplug;
-    private Switch swGuard;
+    private Switch swWd;
+    private Switch swBoot;
 
     private final List<Integer> freqs = new ArrayList<>();
     private final int[] minOnlineValues = {0, 4, 6, 8};
     private boolean syncing = false;
-    private boolean guardActive = false;
     private int userMaxKhz = 0;
     private int tick = 0;
+    private long lastStart = 0;
 
     private final Runnable refresh = new Runnable() {
         @Override
@@ -94,6 +95,7 @@ public class J6kActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        tick = 0;
         handler.post(refresh);
     }
 
@@ -128,9 +130,57 @@ public class J6kActivity extends Activity {
         root.addView(tvCores);
         root.addView(tvFreq);
 
+        // Background watchdog
+        root.addView(section("Thermal watchdog"));
+        swWd = new Switch(this);
+        swWd.setText("Run in background");
+        swWd.setTextColor(FG);
+        swWd.setChecked(prefs.getBoolean("wd", true));
+        swWd.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton v, boolean on) {
+                prefs.edit().putBoolean("wd", on).apply();
+                if (on) {
+                    lastStart = System.currentTimeMillis();
+                    startWatchdog(true);
+                } else {
+                    stopWatchdog();
+                }
+            }
+        });
+        root.addView(swWd);
+        tvWd = text("Watchdog: checking...", 14, FG);
+        root.addView(tvWd);
+        root.addView(text("Lowers the max frequency to 1248 / 902 / 676 MHz at 60 / 65 / 70 °C (SoC) "
+                + "or 38 / 40 / 42 °C (battery). It keeps working when this screen is closed.", 12, MUTED));
+
+        swBoot = new Switch(this);
+        swBoot.setText("Start at boot and re-apply my settings");
+        swBoot.setTextColor(FG);
+        swBoot.setChecked(prefs.getBoolean("boot", false));
+        swBoot.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton v, boolean on) {
+                prefs.edit().putBoolean("boot", on).apply();
+                if (on) {
+                    exec.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            ensureInstalled();
+                        }
+                    });
+                    settingsChanged();
+                    status("Boot support on (KernelSU service.d)");
+                } else {
+                    runRoot("rm -f " + D + "boot_apply.sh", "Boot settings removed");
+                }
+            }
+        });
+        root.addView(swBoot);
+
         // Cores
         root.addView(section("Cores"));
-        root.addView(text("CPU0 cannot be turned off. The Samsung hotplug may bring cores back.", 12, MUTED));
+        root.addView(text("CPU0 cannot be turned off. Turning a core off also resets the minimum cores to auto.", 12, MUTED));
         for (int row = 0; row < 2; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
@@ -148,8 +198,16 @@ public class J6kActivity extends Activity {
                         @Override
                         public void onCheckedChanged(CompoundButton v, boolean on) {
                             if (syncing) return;
-                            runRoot("echo " + (on ? 1 : 0) + " > " + CPU + "cpu" + idx + "/online",
-                                    "CPU" + idx + (on ? " online" : " offline"));
+                            if (on) {
+                                runRoot("echo 1 > " + CPU + "cpu" + idx + "/online", "CPU" + idx + " online");
+                            } else {
+                                runRoot("echo 0 > " + HOTPLUG + "min_online_cpu; echo 0 > " + CPU + "cpu" + idx + "/online",
+                                        "CPU" + idx + " offline (minimum cores back to auto)");
+                                syncing = true;
+                                spMin.setSelection(0, false);
+                                syncing = false;
+                                settingsChanged();
+                            }
                         }
                     });
                 }
@@ -171,7 +229,8 @@ public class J6kActivity extends Activity {
                 if (syncing) return;
                 int khz = freqs.get(pos);
                 userMaxKhz = khz;
-                setMaxFreq(khz, "Max frequency " + (khz / 1000) + " MHz");
+                runRoot(maxCmd(khz), "Max frequency " + (khz / 1000) + " MHz");
+                settingsChanged();
             }
         });
         root.addView(spMax);
@@ -195,6 +254,7 @@ public class J6kActivity extends Activity {
                 String g = govs.get(pos);
                 runRoot("for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_governor; do echo " + g + " > $f; done",
                         "Governor " + g);
+                settingsChanged();
             }
         });
         root.addView(spGov);
@@ -210,6 +270,7 @@ public class J6kActivity extends Activity {
             public void onCheckedChanged(CompoundButton v, boolean on) {
                 if (syncing) return;
                 runRoot("echo " + (on ? 1 : 0) + " > " + HOTPLUG + "enabled", "Hotplug " + (on ? "on" : "off"));
+                settingsChanged();
             }
         });
         root.addView(swHotplug);
@@ -228,9 +289,26 @@ public class J6kActivity extends Activity {
                 if (syncing) return;
                 int n = minOnlineValues[pos];
                 runRoot("echo " + n + " > " + HOTPLUG + "min_online_cpu", "Minimum online cores: " + n);
+                settingsChanged();
             }
         });
         root.addView(spMin);
+
+        Button reset = new Button(this);
+        reset.setText("Reset hotplug to auto");
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runRoot("echo 1 > " + HOTPLUG + "enabled; echo 0 > " + HOTPLUG + "min_online_cpu",
+                        "Hotplug reset to auto");
+                syncing = true;
+                swHotplug.setChecked(true);
+                spMin.setSelection(0, false);
+                syncing = false;
+                settingsChanged();
+            }
+        });
+        root.addView(reset);
 
         // Profiles
         root.addView(section("Profiles"));
@@ -240,26 +318,8 @@ public class J6kActivity extends Activity {
         prof.addView(profileButton("Normal", freqs.get(freqs.size() - 1), 0), weight());
         prof.addView(profileButton("Mining", 902000, 8), weight());
         root.addView(prof);
-        root.addView(text("Eco: 676 MHz. Normal: full speed. Mining: 8 cores at 902 MHz.", 12, MUTED));
-
-        // Thermal guard
-        root.addView(section("Thermal guard"));
-        swGuard = new Switch(this);
-        swGuard.setText("Cap at 902 MHz above 65 °C (SoC) or 40 °C (battery)");
-        swGuard.setTextColor(FG);
-        swGuard.setChecked(prefs.getBoolean("guard", true));
-        swGuard.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton v, boolean on) {
-                prefs.edit().putBoolean("guard", on).apply();
-                if (!on && guardActive) {
-                    guardActive = false;
-                    setMaxFreq(userMaxKhz, "Guard off, max frequency restored");
-                }
-            }
-        });
-        root.addView(swGuard);
-        root.addView(text("The guard only works while this screen is open.", 12, MUTED));
+        root.addView(text("Eco: 676 MHz. Normal: full speed. Mining: 8 cores forced at 902 MHz "
+                + "(use Reset hotplug to auto or Eco/Normal to go back).", 12, MUTED));
 
         // Status
         root.addView(section("Last action"));
@@ -336,35 +396,164 @@ public class J6kActivity extends Activity {
         spMin.setSelection(indexOfMinOnline(minOnline), false);
         swHotplug.setChecked(true);
         syncing = false;
+        settingsChanged();
     }
 
+    /** Sets the max frequency on every cpufreq policy and tells the watchdog what the user wants. */
     private String maxCmd(int khz) {
-        return "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_max_freq; do echo " + khz + " > $f; done";
+        return "mkdir -p " + D + "; echo " + khz + " > " + D + "user_max; "
+                + "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_max_freq; do echo " + khz + " > $f; done";
     }
 
-    private void setMaxFreq(int khz, String label) {
-        runRoot(maxCmd(khz), label);
+    private void status(final String s) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                tvStatus.setText(s);
+            }
+        });
     }
 
     private void runRoot(final String cmd, final String label) {
         exec.execute(new Runnable() {
             @Override
             public void run() {
-                final String out = su(cmd);
+                String out = su(cmd);
+                if (out == null) {
+                    status("Root not available. Allow J6K Tweaks in the KernelSU manager.");
+                } else if (out.isEmpty()) {
+                    status(label + " - done");
+                } else {
+                    status(label + "\n" + out);
+                }
+            }
+        });
+    }
+
+    // ----------------------------------------------------- watchdog and boot
+
+    private boolean copyAsset(String asset, String outName) {
+        try (InputStream in = getAssets().open(asset);
+             FileOutputStream out = openFileOutput(outName, MODE_PRIVATE)) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Copies the watchdog and the service.d launcher to /data/adb (run on the exec thread). */
+    private boolean ensureInstalled() {
+        if (!copyAsset("j6k/watchdog.sh", "watchdog.sh") || !copyAsset("j6k/service.sh", "service.sh")) {
+            status("Could not read the watchdog files from the app");
+            return false;
+        }
+        String f = getFilesDir().getAbsolutePath();
+        String out = su("mkdir -p " + D + " /data/adb/service.d; "
+                + "cp " + f + "/watchdog.sh " + D + "watchdog.sh; "
+                + "cp " + f + "/service.sh /data/adb/service.d/j6k.sh; "
+                + "chmod 755 " + D + "watchdog.sh /data/adb/service.d/j6k.sh");
+        if (out == null) {
+            status("Root not available. Allow J6K Tweaks in the KernelSU manager.");
+            return false;
+        }
+        return true;
+    }
+
+    private void startWatchdog(final boolean verbose) {
+        exec.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (!ensureInstalled()) return;
+                String out = su("touch " + D + "watchdog_on; "
+                        + "setsid sh " + D + "watchdog.sh </dev/null >/dev/null 2>&1 &");
+                if (verbose) {
+                    status(out == null ? "Root not available" : "Watchdog started");
+                }
+            }
+        });
+    }
+
+    private void stopWatchdog() {
+        runRoot("rm -f " + D + "watchdog_on; kill $(cat " + D + "wd.pid) 2>/dev/null; "
+                + "rm -f " + D + "wd.pid " + D + "status; " + maxCmd(userMaxKhz),
+                "Watchdog stopped, max frequency restored");
+    }
+
+    private void pollWatchdog() {
+        exec.execute(new Runnable() {
+            @Override
+            public void run() {
+                final String out = su("cat " + D + "status 2>/dev/null");
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (out == null) {
-                            tvStatus.setText("Root not available. Allow J6K Tweaks in the KernelSU manager.");
-                        } else if (out.isEmpty()) {
-                            tvStatus.setText(label + " - done");
-                        } else {
-                            tvStatus.setText(label + "\n" + out);
-                        }
+                        showWatchdog(out);
                     }
                 });
             }
         });
+    }
+
+    private void showWatchdog(String out) {
+        if (out == null) {
+            tvWd.setText("Watchdog: no root access");
+            return;
+        }
+        boolean running = false;
+        String[] p = out.trim().split("\\s+");
+        if (p.length >= 5) {
+            try {
+                long ts = Long.parseLong(p[0]);
+                int lvl = Integer.parseInt(p[1]);
+                int cap = Integer.parseInt(p[4]);
+                running = System.currentTimeMillis() / 1000 - ts <= 8;
+                if (running) {
+                    tvWd.setText("Watchdog running - " + (lvl > 0
+                            ? "level " + lvl + ", THROTTLING at " + (cap / 1000) + " MHz"
+                            : "no limit needed"));
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (!running) {
+            tvWd.setText("Watchdog stopped");
+            long now = System.currentTimeMillis();
+            if (swWd.isChecked() && now - lastStart > 15000) {
+                lastStart = now;
+                startWatchdog(false);
+            }
+        }
+    }
+
+    /** Rewrites the boot script with the settings shown on screen (only if boot support is on). */
+    private void settingsChanged() {
+        if (!prefs.getBoolean("boot", false)) return;
+        final String script = bootScript();
+        exec.execute(new Runnable() {
+            @Override
+            public void run() {
+                try (FileOutputStream o = openFileOutput("boot_apply.sh", MODE_PRIVATE)) {
+                    o.write(script.getBytes("UTF-8"));
+                } catch (Exception e) {
+                    return;
+                }
+                su("mkdir -p " + D + "; cp " + getFilesDir().getAbsolutePath() + "/boot_apply.sh "
+                        + D + "boot_apply.sh; chmod 755 " + D + "boot_apply.sh");
+            }
+        });
+    }
+
+    private String bootScript() {
+        String gov = String.valueOf(spGov.getSelectedItem());
+        return "#!/system/bin/sh\n"
+                + "# generated by J6K Tweaks\n"
+                + "echo " + (swHotplug.isChecked() ? 1 : 0) + " > " + HOTPLUG + "enabled\n"
+                + "echo " + minOnlineValues[spMin.getSelectedItemPosition()] + " > " + HOTPLUG + "min_online_cpu\n"
+                + "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_governor; do echo " + gov + " > $f; done\n"
+                + maxCmd(userMaxKhz) + "\n";
     }
 
     // -------------------------------------------------------------- refresh
@@ -387,28 +576,7 @@ public class J6kActivity extends Activity {
         for (int i = 1; i < 8; i++) coreBoxes[i].setChecked(on[i]);
         syncing = false;
 
-        guardTick(soc, bat);
-    }
-
-    private void guardTick(int soc, int bat) {
-        if (!swGuard.isChecked() || soc <= 0) return;
-        boolean hot = soc >= GUARD_SOC_HIGH || (bat > 0 && bat >= GUARD_BAT_HIGH);
-        boolean cool = soc <= GUARD_SOC_LOW && (bat <= 0 || bat <= GUARD_BAT_LOW);
-        if (!guardActive && hot) {
-            guardActive = true;
-            tick = 0;
-            setMaxFreq(GUARD_CAP_KHZ, "Thermal guard ON: capped at 902 MHz");
-        } else if (guardActive && cool) {
-            guardActive = false;
-            setMaxFreq(userMaxKhz, "Thermal guard released");
-        } else if (guardActive && ++tick % 5 == 0) {
-            exec.execute(new Runnable() {
-                @Override
-                public void run() {
-                    su(maxCmd(GUARD_CAP_KHZ));
-                }
-            });
-        }
+        if (tick++ % 3 == 0) pollWatchdog();
     }
 
     private int maxSocTemp() {
