@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// Release builds pass -PverName=1.2.3 -PverCode=10203 (see .github/workflows/release.yml)
+def appVerName = project.findProperty('verName') ?: '2.18.1'
+def appVerCode = (project.findProperty('verCode') ?: '2181') as int
+
 android {
     compileSdkVersion 30
     buildToolsVersion '30.0.3'
@@ -9,13 +13,25 @@ android {
         applicationId 'com.anonymus.j6tweaks'
         minSdkVersion 23
         targetSdkVersion 29
-        versionCode 2181
-        versionName "2.18.1"
+        versionCode appVerCode
+        versionName appVerName
         vectorDrawables.useSupportLibrary = true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        release {
+            if (System.getenv('J6K_KEYSTORE')) {
+                storeFile file(System.getenv('J6K_KEYSTORE'))
+                storeType 'pkcs12'
+                storePassword System.getenv('J6K_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('J6K_KEY_ALIAS')
+                keyPassword System.getenv('J6K_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv('J6K_KEYSTORE')) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -31,7 +47,7 @@ android {
     }
     android.applicationVariants.all { final variant ->
         variant.outputs.all {
-            outputFileName = "MTweaks_v${variant.versionName}.apk"
+            outputFileName = "J6K-Tweaks_v${variant.versionName}.apk"
         }
     }
 }
