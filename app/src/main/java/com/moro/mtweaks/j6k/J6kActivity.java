@@ -321,6 +321,9 @@ public class J6kActivity extends Activity {
         root.addView(text("Eco: 676 MHz. Normal: full speed. Mining: 8 cores forced at 902 MHz "
                 + "(use Reset hotplug to auto or Eco/Normal to go back).", 12, MUTED));
 
+        // Updates
+        Updater.addTo(this, root, section("Updates"));
+
         // Status
         root.addView(section("Last action"));
         tvStatus = text("-", 14, FG);
