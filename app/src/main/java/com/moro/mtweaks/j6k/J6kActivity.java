@@ -199,9 +199,9 @@ public class J6kActivity extends Activity {
                         public void onCheckedChanged(CompoundButton v, boolean on) {
                             if (syncing) return;
                             if (on) {
-                                runRoot("echo 1 > " + CPU + "cpu" + idx + "/online", "CPU" + idx + " online");
+                                runRoot("chmod 644 " + CPU + "cpu" + idx + "/online; echo 1 > " + CPU + "cpu" + idx + "/online", "CPU" + idx + " online");
                             } else {
-                                runRoot("echo 0 > " + HOTPLUG + "min_online_cpu; echo 0 > " + CPU + "cpu" + idx + "/online",
+                                runRoot("echo 0 > " + HOTPLUG + "min_online_cpu; chmod 644 " + CPU + "cpu" + idx + "/online; echo 0 > " + CPU + "cpu" + idx + "/online",
                                         "CPU" + idx + " offline (minimum cores back to auto)");
                                 syncing = true;
                                 spMin.setSelection(0, false);
