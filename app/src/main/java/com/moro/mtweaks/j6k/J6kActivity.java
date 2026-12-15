@@ -62,6 +62,7 @@ public class J6kActivity extends Activity {
     private TextView tvStatus;
     private final CheckBox[] coreBoxes = new CheckBox[8];
     private Spinner spMax;
+    private Spinner spMinFreq;
     private Spinner spGov;
     private Spinner spMin;
     private Switch swHotplug;
@@ -72,6 +73,7 @@ public class J6kActivity extends Activity {
     private final int[] minOnlineValues = {0, 4, 6, 8};
     private boolean syncing = false;
     private int userMaxKhz = 0;
+    private int userMinKhz = 0;
     private int tick = 0;
     private long lastStart = 0;
 
@@ -89,6 +91,7 @@ public class J6kActivity extends Activity {
         prefs = getSharedPreferences("j6k", MODE_PRIVATE);
         loadFreqs();
         userMaxKhz = readInt(CPU + "cpu0/cpufreq/scaling_max_freq", freqs.get(freqs.size() - 1));
+        userMinKhz = readInt(CPU + "cpu0/cpufreq/scaling_min_freq", freqs.get(0));
         buildUi();
     }
 
@@ -228,12 +231,44 @@ public class J6kActivity extends Activity {
             void selected(int pos) {
                 if (syncing) return;
                 int khz = freqs.get(pos);
+                if (khz < userMinKhz) {
+                    userMinKhz = khz;
+                    syncing = true;
+                    spMinFreq.setSelection(indexOfFreq(userMinKhz), false);
+                    syncing = false;
+                }
                 userMaxKhz = khz;
-                runRoot(maxCmd(khz), "Max frequency " + (khz / 1000) + " MHz");
+                runRoot(minCmd(userMinKhz) + "; " + maxCmd(khz), "Max frequency " + (khz / 1000) + " MHz");
                 settingsChanged();
             }
         });
         root.addView(spMax);
+
+        // Min frequency
+        root.addView(section("Min frequency"));
+        spMinFreq = new Spinner(this);
+        setAdapter(spMinFreq, labels);
+        spMinFreq.setSelection(indexOfFreq(userMinKhz), false);
+        spMinFreq.setOnItemSelectedListener(new SimpleSelect() {
+            @Override
+            void selected(int pos) {
+                if (syncing) return;
+                int khz = freqs.get(pos);
+                if (khz > userMaxKhz) {
+                    userMaxKhz = khz;
+                    syncing = true;
+                    spMax.setSelection(indexOfFreq(userMaxKhz), false);
+                    syncing = false;
+                }
+                userMinKhz = khz;
+                runRoot(minCmd(khz) + "; " + maxCmd(userMaxKhz),
+                        "Min frequency " + (khz / 1000) + " MHz");
+                settingsChanged();
+            }
+        });
+        root.addView(spMinFreq);
+        root.addView(text("Keeps the CPU from dropping below this speed. Can make the phone feel snappier "
+                + "but also hotter and heavier on the battery.", 12, MUTED));
 
         // Governor
         root.addView(section("Governor"));
@@ -390,12 +425,15 @@ public class J6kActivity extends Activity {
 
     private void applyProfile(String name, int maxKhz, int minOnline) {
         userMaxKhz = maxKhz;
+        userMinKhz = freqs.get(0);
         String cmd = "echo 1 > " + HOTPLUG + "enabled; "
                 + "echo " + minOnline + " > " + HOTPLUG + "min_online_cpu; "
+                + minCmd(userMinKhz) + "; "
                 + maxCmd(maxKhz);
         runRoot(cmd, "Profile " + name);
         syncing = true;
         spMax.setSelection(indexOfFreq(maxKhz), false);
+        spMinFreq.setSelection(indexOfFreq(userMinKhz), false);
         spMin.setSelection(indexOfMinOnline(minOnline), false);
         swHotplug.setChecked(true);
         syncing = false;
@@ -406,6 +444,11 @@ public class J6kActivity extends Activity {
     private String maxCmd(int khz) {
         return "mkdir -p " + D + "; echo " + khz + " > " + D + "user_max; "
                 + "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_max_freq; do echo " + khz + " > $f; done";
+    }
+
+    /** Sets the min frequency on every cpufreq policy (the watchdog never touches this one). */
+    private String minCmd(int khz) {
+        return "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_min_freq; do echo " + khz + " > $f; done";
     }
 
     private void status(final String s) {
@@ -556,6 +599,7 @@ public class J6kActivity extends Activity {
                 + "echo " + (swHotplug.isChecked() ? 1 : 0) + " > " + HOTPLUG + "enabled\n"
                 + "echo " + minOnlineValues[spMin.getSelectedItemPosition()] + " > " + HOTPLUG + "min_online_cpu\n"
                 + "for f in " + CPU + "cpu[0-9]*/cpufreq/scaling_governor; do echo " + gov + " > $f; done\n"
+                + minCmd(userMinKhz) + "\n"
                 + maxCmd(userMaxKhz) + "\n";
     }
 
